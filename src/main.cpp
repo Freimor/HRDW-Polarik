@@ -110,27 +110,87 @@ static void beginImuBus() {
     scanI2c("header (SDA=GPIO7 SCL=GPIO6)");
 }
 
-// USB with no battery leaves the SY6970 in Hi-Z and the AMOLED rail collapses.
-static void stabilizePmu() {
-    auto update = [](uint8_t reg, uint8_t clearMask, uint8_t setMask) -> bool {
-        Wire.beginTransmission(0x6A);
-        Wire.write(reg);
-        if (Wire.endTransmission(false) != 0) {
-            return false;
-        }
-        if (Wire.requestFrom((uint8_t)0x6A, (uint8_t)1) != 1) {
-            return false;
-        }
-        uint8_t value = Wire.read();
-        value = (value & ~clearMask) | setMask;
-        Wire.beginTransmission(0x6A);
-        Wire.write(reg);
-        Wire.write(value);
-        return Wire.endTransmission() == 0;
-    };
-    bool hiz = update(0x00, 0x80, 0x00);
-    bool watchdog = update(0x07, 0x30, 0x00);
-    Serial.printf("PMU hiz_off=%s watchdog_off=%s\n", hiz ? "ok" : "fail", watchdog ? "ok" : "fail");
+static bool pmuRead(uint8_t reg, uint8_t &value) {
+    Wire.beginTransmission(0x6A);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0) {
+        return false;
+    }
+    if (Wire.requestFrom((uint8_t)0x6A, (uint8_t)1) != 1) {
+        return false;
+    }
+    value = Wire.read();
+    return true;
+}
+
+static bool pmuWrite(uint8_t reg, uint8_t value) {
+    Wire.beginTransmission(0x6A);
+    Wire.write(reg);
+    Wire.write(value);
+    return Wire.endTransmission() == 0;
+}
+
+static int pmuMilliVolts(uint8_t reg, int base, int step) {
+    uint8_t raw = 0;
+    if (!pmuRead(reg, raw)) {
+        return -1;
+    }
+    return base + (raw & 0x7F) * step;
+}
+
+static void logPanelRail(const char *tag) {
+    uint8_t r00 = 0;
+    uint8_t r09 = 0;
+    uint8_t r0b = 0;
+    bool ok00 = pmuRead(0x00, r00);
+    bool ok09 = pmuRead(0x09, r09);
+    bool ok0b = pmuRead(0x0B, r0b);
+    int vsys = pmuMilliVolts(0x0F, 2304, 20);
+    int vbus = pmuMilliVolts(0x11, 2600, 100);
+    int vbat = pmuMilliVolts(0x0E, 2304, 20);
+    Serial.printf(
+        "PMU %s 00=%02X%s 09=%02X%s 0B=%02X%s hiz=%d batfet_dis=%d vsysmin=%d vsys=%d vbus=%d vbat=%d\n",
+        tag,
+        r00, ok00 ? "" : "?",
+        r09, ok09 ? "" : "?",
+        r0b, ok0b ? "" : "?",
+        ok00 ? (r00 >> 7) & 1 : -1,
+        ok09 ? (r09 >> 5) & 1 : -1,
+        ok0b ? r0b & 1 : -1,
+        vsys, vbus, vbat);
+}
+
+// Panel VCI/VBAT are on SY6970 SYS. A battery is present on this board, so
+// the FET stays connected. Opening it drops SYS into VSYSMIN and the OLED
+// rail sags. Hi-Z stays off and the watchdog stays disabled.
+static void powerPanelRail() {
+    pinMode(IIC_SDA, INPUT_PULLUP);
+    pinMode(IIC_SCL, INPUT_PULLUP);
+    Wire.begin(IIC_SDA, IIC_SCL, 100000);
+    delay(20);
+
+    uint8_t r02 = 0;
+    if (pmuRead(0x02, r02)) {
+        pmuWrite(0x02, r02 | 0xC0);
+    }
+    delay(40);
+    logPanelRail("before");
+
+    uint8_t r07 = 0;
+    uint8_t r09 = 0;
+    bool have07 = pmuRead(0x07, r07);
+    bool have09 = pmuRead(0x09, r09);
+    // 0x48 is the REG00 value measured while SYS sat at 4.02 V (Hi-Z off,
+    // ILIM pin enabled). Keep the battery FET connected.
+    bool input = pmuWrite(0x00, 0x48);
+    bool watchdog = have07 && pmuWrite(0x07, r07 & 0xCF);
+    bool batfet = have09 && pmuWrite(0x09, r09 & 0xDF);
+    delay(50);
+    logPanelRail("after");
+    Serial.printf("PMU hiz_off %s batfet_on %s watchdog_off %s\n",
+                  input ? "ok" : "fail",
+                  batfet ? "ok" : "fail",
+                  watchdog ? "ok" : "fail");
 }
 
 static bool mpuWhoIsFamily(uint8_t id) {
@@ -286,27 +346,25 @@ static void paintSolidFrame() {
 }
 
 static void setupDisplay() {
+    // GFX.ino drives EN high and calls begin() with no extra wait. begin()
+    // pulses RST GPIO17 high, low for 200 ms, then high for 200 ms.
     pinMode(LCD_EN, OUTPUT);
     digitalWrite(LCD_EN, HIGH);
-    delay(10);
 
-    // LilyGO examples/GFX/GFX.ino for DO0143FAT01 calls begin() with no speed.
-    // Their vendored GFX 1.3.7 header sets that default to 8 MHz. The registry
-    // copy of the same library still defaults to 80 MHz, which this panel ignores.
     displayOk = panel->begin(8000000);
     paintSolidFrame();
     for (int brightness = 0; brightness <= 255; brightness++) {
         panel->Display_Brightness(brightness);
-        delay(2);
+        delay(3);
     }
-    paintSolidFrame();
-    Serial.printf("solid GRAM fill color=0xFFFF begin=%s qspi=8MHz pixfmt=0x05 madctl=0x00 offset=0 brightness=255\n",
-                  displayOk ? "ok" : "fail");
+    Serial.printf("solid GRAM fill color=0xFFFF begin=%s EN=%d RST=%d ramp_ms=3\n",
+                  displayOk ? "ok" : "fail",
+                  digitalRead(LCD_EN),
+                  digitalRead(LCD_RST));
 }
 
 static void setupImu() {
     beginImuBus();
-    stabilizePmu();
     if (!startMpu()) {
         startIcm();
     }
@@ -322,6 +380,9 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println("Polarik solid frame");
+    pinMode(LCD_EN, OUTPUT);
+    digitalWrite(LCD_EN, LOW);
+    powerPanelRail();
     setupDisplay();
     setupImu();
 }
