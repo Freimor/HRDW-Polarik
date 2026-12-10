@@ -5,7 +5,8 @@
 //
 // Display and I2C: examples/GFX/GFX.ino plus libraries/Mylibrary/pin_config.h
 // and the README "PinOverview" table (SDIO0..EN, IIC_SDA, IIC_SCL).
-// Panel is the 1.43" SH8601, 466x466, which that repo selects as DO0143FAT01.
+// The glass answered the H0175Y003AM CO5300 init (column offset 6), not
+// the DO0143FAT01 SH8601 init. Resolution stays 466x466.
 //
 // The pin header silkscreen SDA/SCL are the schematic nets TP_SDA and TP_SCL.
 // Those are GPIO7 and GPIO6, the same wires as touch, the SY6970, and the

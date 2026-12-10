@@ -2,7 +2,7 @@
 #include <Wire.h>
 #include <math.h>
 #include "Arduino_GFX_Library.h"
-#include "Arduino_SH8601.h"
+#include "Arduino_CO5300.h"
 #include "board_pins.h"
 
 // GY-91 on the pin-header SDA/SCL pair (GPIO7/GPIO6): MPU at 0x68, BMP280 at 0x76.
@@ -35,8 +35,9 @@ enum ImuKind {
 static Arduino_DataBus *bus = new Arduino_ESP32QSPI(
     LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
 
-static Arduino_SH8601 *panel = new Arduino_SH8601(
-    bus, LCD_RST, 0, false, LCD_WIDTH, LCD_HEIGHT);
+// Same constructor as LilyGO examples/GFX/GFX.ino for H0175Y003AM.
+static Arduino_CO5300 *panel = new Arduino_CO5300(
+    bus, LCD_RST, 0, false, LCD_WIDTH, LCD_HEIGHT, 6, 0, 0, 0);
 
 static bool displayOk = false;
 static Arduino_GFX *face = panel;
@@ -340,24 +341,19 @@ static void drawFace(int ox, int oy, float tilt, bool blink) {
     face->fillRoundRect(mouthX - 42, mouthY - 12, 84, 24, 12, ink);
 }
 
-static void paintSolidFrame() {
-    // Full-screen white through CASET/PASET and RAM write (0x2C, then 0x32/0x003C00).
-    panel->fillScreen(0xFFFF);
-}
-
 static void setupDisplay() {
-    // GFX.ino drives EN high and calls begin() with no extra wait. begin()
-    // pulses RST GPIO17 high, low for 200 ms, then high for 200 ms.
+    // GFX.ino for H0175Y003AM: EN high, begin() with no extra wait, pixels,
+    // then brightness 0..255 with a 3 ms step. begin() pulses RST low 200 ms.
     pinMode(LCD_EN, OUTPUT);
     digitalWrite(LCD_EN, HIGH);
 
-    displayOk = panel->begin(8000000);
-    paintSolidFrame();
+    displayOk = panel->begin();
+    drawFace(0, 0, 0, false);
     for (int brightness = 0; brightness <= 255; brightness++) {
         panel->Display_Brightness(brightness);
         delay(3);
     }
-    Serial.printf("solid GRAM fill color=0xFFFF begin=%s EN=%d RST=%d ramp_ms=3\n",
+    Serial.printf("face begin=%s driver=CO5300 offset=6 EN=%d RST=%d ramp_ms=3\n",
                   displayOk ? "ok" : "fail",
                   digitalRead(LCD_EN),
                   digitalRead(LCD_RST));
@@ -379,7 +375,7 @@ static void setupImu() {
 void setup() {
     Serial.begin(115200);
     delay(200);
-    Serial.println("Polarik solid frame");
+    Serial.println("Polarik face");
     pinMode(LCD_EN, OUTPUT);
     digitalWrite(LCD_EN, LOW);
     powerPanelRail();
@@ -388,7 +384,12 @@ void setup() {
 }
 
 void loop() {
-    paintSolidFrame();
-    delay(1000);
-    Serial.println("solid frame held color=0xFFFF");
+    static uint32_t frames = 0;
+    bool blink = (frames % 8) == 4;
+    drawFace(0, 0, 0, blink);
+    frames++;
+    if ((frames % 8) == 1) {
+        Serial.println("face frame");
+    }
+    delay(500);
 }
