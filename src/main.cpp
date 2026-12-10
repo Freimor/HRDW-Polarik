@@ -5,9 +5,8 @@
 #include "Arduino_SH8601.h"
 #include "board_pins.h"
 
-// GY-91 on the Qwiic port: MPU-9250/6500 class at 0x68, BMP280 at 0x76.
-// I2C mode needs the MPU nCS pin high. Qwiic has no nCS wire, and the GY-91
-// module holds nCS up itself. GPIO43/44 are not driven.
+// GY-91 on the pin-header SDA/SCL pair (GPIO7/GPIO6): MPU at 0x68, BMP280 at 0x76.
+// I2C mode needs the MPU nCS pin high. The header has no nCS wire.
 
 static const uint8_t kMpuWhoAmI = 0x75;
 static const uint8_t kMpuPwrMgmt1 = 0x6B;
@@ -39,11 +38,8 @@ static Arduino_DataBus *bus = new Arduino_ESP32QSPI(
 static Arduino_SH8601 *panel = new Arduino_SH8601(
     bus, LCD_RST, 0, false, LCD_WIDTH, LCD_HEIGHT);
 
-static Arduino_Canvas *canvas = new Arduino_Canvas(LCD_WIDTH, LCD_HEIGHT, panel);
-
 static bool displayOk = false;
 static Arduino_GFX *face = panel;
-static bool faceIsCanvas = false;
 static ImuKind imuKind = IMU_NONE;
 static uint8_t mpuWho = 0;
 static uint8_t mpuAddr = PIN_MPU_ADDR_DEFAULT;
@@ -111,7 +107,30 @@ static void beginImuBus() {
     pinMode(IIC_SCL, INPUT_PULLUP);
     Wire.begin(IIC_SDA, IIC_SCL, 100000);
     delay(20);
-    scanI2c("(SDA=GPIO7 SCL=GPIO6)");
+    scanI2c("header (SDA=GPIO7 SCL=GPIO6)");
+}
+
+// USB with no battery leaves the SY6970 in Hi-Z and the AMOLED rail collapses.
+static void stabilizePmu() {
+    auto update = [](uint8_t reg, uint8_t clearMask, uint8_t setMask) -> bool {
+        Wire.beginTransmission(0x6A);
+        Wire.write(reg);
+        if (Wire.endTransmission(false) != 0) {
+            return false;
+        }
+        if (Wire.requestFrom((uint8_t)0x6A, (uint8_t)1) != 1) {
+            return false;
+        }
+        uint8_t value = Wire.read();
+        value = (value & ~clearMask) | setMask;
+        Wire.beginTransmission(0x6A);
+        Wire.write(reg);
+        Wire.write(value);
+        return Wire.endTransmission() == 0;
+    };
+    bool hiz = update(0x00, 0x80, 0x00);
+    bool watchdog = update(0x07, 0x30, 0x00);
+    Serial.printf("PMU hiz_off=%s watchdog_off=%s\n", hiz ? "ok" : "fail", watchdog ? "ok" : "fail");
 }
 
 static bool mpuWhoIsFamily(uint8_t id) {
@@ -259,40 +278,30 @@ static void drawFace(int ox, int oy, float tilt, bool blink) {
     int mouthX = cx + (int)(mx * c - my * s);
     int mouthY = cy + (int)(mx * s + my * c);
     face->fillRoundRect(mouthX - 42, mouthY - 12, 84, 24, 12, ink);
-
-    if (faceIsCanvas) {
-        canvas->flush();
-    }
 }
 
 static void setupDisplay() {
     pinMode(LCD_EN, OUTPUT);
     digitalWrite(LCD_EN, HIGH);
-    delay(10);
+    delay(20);
 
-    if (canvas->begin()) {
-        face = canvas;
-        faceIsCanvas = true;
-        displayOk = true;
-    } else {
-        Serial.println("Display canvas failed, drawing on the panel directly");
-        face = panel;
-        faceIsCanvas = false;
-        displayOk = panel->begin();
-    }
+    // 10 MHz. The library default is 80 MHz, which this SH8601 ignores, so the
+    // glass stays black even when begin() returns true.
+    displayOk = panel->begin(10000000);
+    panel->displayOn();
+    delay(20);
     panel->Display_Brightness(255);
-    panel->SetContrast(SH8601_HighContrast);
-    Serial.printf("Display begin=%s brightness=255\n", displayOk ? "ok" : "fail");
+    panel->SetContrast(SH8601_ContrastOff);
+    Serial.printf("Display begin=%s qspi=10MHz brightness=255 direct=1\n", displayOk ? "ok" : "fail");
 
+    face = panel;
     face->fillScreen(0xFFFF);
-    if (faceIsCanvas) {
-        canvas->flush();
-    }
-    delay(250);
+    delay(200);
 }
 
 static void setupImu() {
     beginImuBus();
+    stabilizePmu();
     if (!startMpu()) {
         startIcm();
     }
@@ -308,8 +317,8 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println("Polarik face boot");
-    setupDisplay();
     setupImu();
+    setupDisplay();
     drawFace(0, 0, 0, false);
 }
 

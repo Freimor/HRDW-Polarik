@@ -3,9 +3,9 @@ A car companion inspired by Dasai Mochi
 
 ## Firmware
 
-First image for the LILYGO T-Display-S3 AMOLED 1.43 (ESP32-S3R8, SH8601 466x466). It draws a face on a black round panel and leans that face with the GY-91 on the Qwiic port.
+First image for the LILYGO T-Display-S3 AMOLED 1.43 (ESP32-S3R8, SH8601 466x466). It draws a face on a black round panel and leans that face with the GY-91 on the pin-header SDA/SCL pair.
 
-Pins come from the LilyGO `T-Display-S3-AMOLED-1.43-1.75` examples: display QSPI on IO11/13/14/15, clock IO12, CS IO10, reset IO17, enable IO16. The GY-91 is read on that repo's I2C bus, SDA IO7 and SCL IO6. GPIO43 and GPIO44 stay unused.
+Pins come from the LilyGO `T-Display-S3-AMOLED-1.43-1.75` schematic and examples: display QSPI on IO11/13/14/15, clock IO12, CS IO10, reset IO17, enable IO16, at 10 MHz. Header SDA/SCL are GPIO7 and GPIO6 (nets TP_SDA and TP_SCL). GPIO43 and GPIO44 stay unused. The face is drawn straight to the panel, with brightness forced on.
 
 Build and flash with PlatformIO from this folder:
 

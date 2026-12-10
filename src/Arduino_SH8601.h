@@ -153,7 +153,7 @@ static const uint8_t sh8601_init_operations[] = {
 
     WRITE_C8_D8, SH8601_W_WCTRLD1, 0x28, // Brightness Control On and Display Dimming On
 
-    WRITE_C8_D8, SH8601_W_WDBRIGHTNESSVALNOR, 0x00, // Brightness adjustment
+    WRITE_C8_D8, SH8601_W_WDBRIGHTNESSVALNOR, 0xFF, // Brightness, readable under the lens
 
     // High contrast mode (Sunlight Readability Enhancement)
     WRITE_C8_D8, SH8601_W_WCE, 0x00, // Off

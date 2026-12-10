@@ -7,9 +7,10 @@
 // and the README "PinOverview" table (SDIO0..EN, IIC_SDA, IIC_SCL).
 // Panel is the 1.43" SH8601, 466x466, which that repo selects as DO0143FAT01.
 //
-// The schematic nets those I2C pins out as TP_SDA / TP_SCL. Touch, the SY6970,
-// and the PCF8563 share that bus. The GY-91 is read here.
-// GPIO43 (U0TXD) and GPIO44 (U0RXD) are the UART pads and are not used.
+// The pin header silkscreen SDA/SCL are the schematic nets TP_SDA and TP_SCL.
+// Those are GPIO7 and GPIO6, the same wires as touch, the SY6970, and the
+// PCF8563. The Qwiic wafer is a different connector (U0TXD/U0RXD).
+// GPIO43 and GPIO44 are not used.
 
 #define LCD_SDIO0 11
 #define LCD_SDIO1 13
