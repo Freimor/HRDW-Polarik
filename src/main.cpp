@@ -280,23 +280,28 @@ static void drawFace(int ox, int oy, float tilt, bool blink) {
     face->fillRoundRect(mouthX - 42, mouthY - 12, 84, 24, 12, ink);
 }
 
+static void paintSolidFrame() {
+    // Full-screen white through CASET/PASET and RAM write (0x2C, then 0x32/0x003C00).
+    panel->fillScreen(0xFFFF);
+}
+
 static void setupDisplay() {
     pinMode(LCD_EN, OUTPUT);
     digitalWrite(LCD_EN, HIGH);
-    delay(20);
+    delay(10);
 
-    // 10 MHz. The library default is 80 MHz, which this SH8601 ignores, so the
-    // glass stays black even when begin() returns true.
-    displayOk = panel->begin(10000000);
-    panel->displayOn();
-    delay(20);
-    panel->Display_Brightness(255);
-    panel->SetContrast(SH8601_ContrastOff);
-    Serial.printf("Display begin=%s qspi=10MHz brightness=255 direct=1\n", displayOk ? "ok" : "fail");
-
-    face = panel;
-    face->fillScreen(0xFFFF);
-    delay(200);
+    // LilyGO examples/GFX/GFX.ino for DO0143FAT01 calls begin() with no speed.
+    // Their vendored GFX 1.3.7 header sets that default to 8 MHz. The registry
+    // copy of the same library still defaults to 80 MHz, which this panel ignores.
+    displayOk = panel->begin(8000000);
+    paintSolidFrame();
+    for (int brightness = 0; brightness <= 255; brightness++) {
+        panel->Display_Brightness(brightness);
+        delay(2);
+    }
+    paintSolidFrame();
+    Serial.printf("solid GRAM fill color=0xFFFF begin=%s qspi=8MHz pixfmt=0x05 madctl=0x00 offset=0 brightness=255\n",
+                  displayOk ? "ok" : "fail");
 }
 
 static void setupImu() {
@@ -316,54 +321,13 @@ static void setupImu() {
 void setup() {
     Serial.begin(115200);
     delay(200);
-    Serial.println("Polarik face boot");
-    setupImu();
+    Serial.println("Polarik solid frame");
     setupDisplay();
-    drawFace(0, 0, 0, false);
+    setupImu();
 }
 
 void loop() {
-    int16_t ax = 0;
-    int16_t ay = 0;
-    int16_t az = 0;
-    bool accelOk = (imuKind != IMU_NONE) && readAccel(ax, ay, az);
-
-    float lat = 0;
-    float lon = 0;
-    if (accelOk) {
-        const float lsbPerG = 16384.0f;
-        float gx = ax / lsbPerG;
-        float gy = ay / lsbPerG;
-        if (!baselineReady) {
-            baseX = gx;
-            baseY = gy;
-            baselineReady = true;
-        } else {
-            baseX += (gx - baseX) * 0.02f;
-            baseY += (gy - baseY) * 0.02f;
-        }
-        // X is lateral (turn), Y is longitudinal (gas / brake).
-        lat = constrain(gx - baseX, -1.2f, 1.2f);
-        lon = constrain(gy - baseY, -1.2f, 1.2f);
-    }
-
-    float targetX = lat * 56.0f;
-    float targetY = lon * 56.0f;
-    shownX += (targetX - shownX) * 0.35f;
-    shownY += (targetY - shownY) * 0.35f;
-    float tilt = constrain(lat * 0.55f, -0.6f, 0.6f);
-
-    uint32_t phase = millis() % 4200;
-    bool blink = phase < 140;
-    drawFace((int)shownX, (int)shownY, tilt, blink);
-
-    static uint32_t lastLog = 0;
-    if (millis() - lastLog > 500) {
-        lastLog = millis();
-        readBmpTemp();
-        Serial.printf("face dx=%d dy=%d ax=%d ay=%d az=%d bmp=%.1fC mpu=%s bmpok=%s\n",
-                      (int)shownX, (int)shownY, ax, ay, az,
-                      bmpTempC, imuKind == IMU_NONE ? "fail" : "ok",
-                      bmpOk ? "ok" : "fail");
-    }
+    paintSolidFrame();
+    delay(1000);
+    Serial.println("solid frame held color=0xFFFF");
 }
