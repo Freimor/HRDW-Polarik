@@ -2,8 +2,8 @@
 
 #include <Arduino.h>
 #include <Print.h>
-#include <Arduino_GFX.h>
-#include <Arduino_TFT.h>
+#include "./Arduino_GFX.h"
+#include "../Arduino_TFT.h"
 
 #define CO5300_MAXWIDTH 480  ///< CO5300 max TFT width
 #define CO5300_MAXHEIGHT 480 ///< CO5300 max TFT width
@@ -183,8 +183,8 @@ public:
     void invertDisplay(bool) override;
     void displayOn() override;
     void displayOff() override;
-    void Display_Brightness(uint8_t brightness);
-    void SetContrast(uint8_t Contrast);
+    void Display_Brightness(uint8_t brightness) override;
+    void SetContrast(uint8_t Contrast) override;
 
 protected:
     void tftInit() override;

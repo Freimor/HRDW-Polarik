@@ -2,7 +2,6 @@
 #include <Wire.h>
 #include <math.h>
 #include "Arduino_GFX_Library.h"
-#include "Arduino_CO5300.h"
 #include "board_pins.h"
 
 // GY-91 on the pin-header SDA/SCL pair (GPIO7/GPIO6): MPU at 0x68, BMP280 at 0x76.
@@ -35,12 +34,12 @@ enum ImuKind {
 static Arduino_DataBus *bus = new Arduino_ESP32QSPI(
     LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
 
-// Same constructor as LilyGO examples/GFX/GFX.ino for H0175Y003AM.
-static Arduino_CO5300 *panel = new Arduino_CO5300(
+// Same object as LilyGO examples/GFX/GFX.ino for H0175Y003AM.
+static Arduino_GFX *gfx = new Arduino_CO5300(
     bus, LCD_RST, 0, false, LCD_WIDTH, LCD_HEIGHT, 6, 0, 0, 0);
 
 static bool displayOk = false;
-static Arduino_GFX *face = panel;
+static Arduino_GFX *face = gfx;
 static ImuKind imuKind = IMU_NONE;
 static uint8_t mpuWho = 0;
 static uint8_t mpuAddr = PIN_MPU_ADDR_DEFAULT;
@@ -342,21 +341,29 @@ static void drawFace(int ox, int oy, float tilt, bool blink) {
 }
 
 static void setupDisplay() {
-    // GFX.ino for H0175Y003AM: EN high, begin() with no extra wait, pixels,
-    // then brightness 0..255 with a 3 ms step. begin() pulses RST low 200 ms.
+    // Copied from examples/GFX/GFX.ino through the white frame. The face is
+    // drawn only after that white frame is on the panel.
+    Serial.println("Ciallo");
+
     pinMode(LCD_EN, OUTPUT);
     digitalWrite(LCD_EN, HIGH);
 
-    displayOk = panel->begin();
-    drawFace(0, 0, 0, false);
-    for (int brightness = 0; brightness <= 255; brightness++) {
-        panel->Display_Brightness(brightness);
+    displayOk = gfx->begin();
+    gfx->fillScreen(WHITE);
+
+    for (int i = 0; i <= 255; i++)
+    {
+        gfx->Display_Brightness(i);
         delay(3);
     }
-    Serial.printf("face begin=%s driver=CO5300 offset=6 EN=%d RST=%d ramp_ms=3\n",
+
+    Serial.printf("white shown begin=%s EN=%d RST=%d ramp_ms=3\n",
                   displayOk ? "ok" : "fail",
                   digitalRead(LCD_EN),
                   digitalRead(LCD_RST));
+    delay(1000);
+    drawFace(0, 0, 0, false);
+    Serial.println("face drawn");
 }
 
 static void setupImu() {
@@ -376,10 +383,8 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println("Polarik face");
-    pinMode(LCD_EN, OUTPUT);
-    digitalWrite(LCD_EN, LOW);
-    powerPanelRail();
     setupDisplay();
+    powerPanelRail();
     setupImu();
 }
 
